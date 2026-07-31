@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ノノグラム・ピクロスパズル</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  .grid-cell {
+    border: 1px solid #999;
+    cursor: pointer;
+    transition: background 0.1s;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: bold; color: #666;
+    user-select: none;
+  }
+  .grid-cell.filled { background: #1e293b; color: #1e293b; }
+  .grid-cell.crossed { background: #fef3c7; color: #d97706; }
+  .grid-cell.error { background: #fee2e2; }
+  .hint-cell {
+    display: flex; align-items: center; justify-content: center;
+    font-size: 12px; font-weight: bold; color: #334155;
+  }
+  .border-thick-r { border-right: 2px solid #475569 !important; }
+  .border-thick-b { border-bottom: 2px solid #475569 !important; }
+  @keyframes firework {
+    0%{transform:scale(0) rotate(0deg);opacity:1}
+    100%{transform:scale(3) rotate(720deg);opacity:0}
+  }
+  .firework { animation: firework 0.8s ease-out forwards; position:absolute; font-size:2rem; pointer-events:none; }
+</style>
+</head>
+<body class="bg-slate-100 min-h-screen">
+<div class="max-w-3xl mx-auto p-4">
+  <h1 class="text-3xl font-bold text-center text-slate-700 mb-2">ノノグラム・ピクロス</h1>
+  <p class="text-center text-slate-500 mb-4">ヒント数字に従ってマスを塗りつぶそう</p>
+
+  <!-- 難易度・パズル選択 -->
+  <div class="flex flex-wrap gap-2 justify-center mb-4">
+    <div class="flex gap-1">
+      <button onclick="setDiff(0)" id="diff0" aria-label="5×5 簡単"
+        class="px-3 py-1.5 rounded font-semibold bg-green-500 text-white text-sm hover:bg-green-600">5×5 簡単</button>
+      <button onclick="setDiff(1)" id="diff1" aria-label="7×7 普通"
+        class="px-3 py-1.5 rounded font-semibold bg-yellow-500 text-white text-sm hover:bg-yellow-600">7×7 普通</button>
+      <button onclick="setDiff(2)" id="diff2" aria-label="10×10 難しい"
+        class="px-3 py-1.5 rounded font-semibold bg-red-500 text-white text-sm hover:bg-red-600">10×10 難しい</button>
+    </div>
+    <div class="flex gap-1">
+      <button onclick="setPuzzle(0)" id="pz0" aria-label="パズル1" class="px-3 py-1.5 rounded bg-slate-200 text-slate-700 text-sm hover:bg-slate-300">パズル1</button>
+      <button onclick="setPuzzle(1)" id="pz1" aria-label="パズル2" class="px-3 py-1.5 rounded bg-slate-200 text-slate-700 text-sm hover:bg-slate-300">パズル2</button>
+      <button onclick="setPuzzle(2)" id="pz2" aria-label="パズル3" class="px-3 py-1.5 rounded bg-slate-200 text-slate-700 text-sm hover:bg-slate-300">パズル3</button>
+    </div>
+    <button onclick="checkSolution()" aria-label="答え合わせをする"
+      class="px-4 py-1.5 rounded font-semibold bg-indigo-600 text-white text-sm hover:bg-indigo-700">答え合わせ</button>
+    <button onclick="resetPuzzle()" aria-label="パズルをリセット"
+      class="px-4 py-1.5 rounded font-semibold bg-slate-400 text-white text-sm hover:bg-slate-500">リセット</button>
+  </div>
+
+  <!-- パズルタイトル -->
+  <p id="puzzleTitle" class="text-center font-bold text-slate-600 mb-3"></p>
+  <p class="text-center text-xs text-slate-400 mb-4">左クリック: 塗りつぶし | 右クリック: バツ印</p>
+
+  <!-- メッセージ -->
+  <div id="message" class="hidden text-center py-2 px-4 rounded-lg font-semibold mb-4"></div>
+
+  <!-- ボード -->
+  <div class="flex justify-center overflow-auto">
+    <div id="boardArea" class="relative"></div>
+  </div>
+</div>
+
+<script>
+function escapeHtml(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+const PUZZLES = {
+  0: [ // 5×5
+    { title:'ハート', answer:[
+      [0,1,1,0,0],[1,1,1,1,0],[1,1,1,1,1],[0,1,1,1,0],[0,0,1,0,0]
+    ]},
+    { title:'家', answer:[
+      [0,0,1,0,0],[0,1,1,1,0],[1,1,1,1,1],[1,0,1,0,1],[1,1,1,1,1]
+    ]},
+    { title:'チェック', answer:[
+      [1,0,0,0,1],[0,1,0,1,0],[0,0,1,0,0],[0,1,0,1,0],[1,0,0,0,1]
+    ]}
+  ],
+  1: [ // 7×7
+    { title:'星', answer:[
+      [0,0,1,1,0,0,0],[0,1,1,1,1,0,0],[1,1,1,1,1,1,1],[0,1,1,1,1,0,0],[0,1,0,0,0,1,0],[1,0,0,0,0,0,1],[0,0,0,0,0,0,0]
+    ]},
+    { title:'魚', answer:[
+      [0,0,0,1,0,0,0],[0,0,1,1,1,0,0],[1,1,1,1,1,1,0],[1,1,1,1,1,1,1],[1,1,1,1,1,1,0],[0,0,1,1,1,0,0],[0,0,0,1,0,0,0]
+    ]},
+    { title:'文字 F', answer:[
+      [1,1,1,1,1,1,1],[1,1,0,0,0,0,0],[1,1,1,1,1,0,0],[1,1,0,0,0,0,0],[1,1,0,0,0,0,0],[1,1,0,0,0,0,0],[1,1,0,0,0,0,0]
+    ]}
+  ],
+  2: [ // 10×10
+    { title:'イカリ', answer:[
+      [0,0,0,1,1,1,1,0,0,0],[0,0,1,0,0,0,0,1,0,0],[0,0,0,0,1,1,0,0,0,0],[0,0,0,0,1,1,0,0,0,0],[0,0,0,0,1,1,0,0,0,0],[1,0,0,0,1,1,0,0,0,1],[1,1,0,0,1,1,0,0,1,1],[0,1,1,0,1,1,0,1,1,0],[0,0,1,1,1,1,1,1,0,0],[0,0,0,0,1,1,0,0,0,0]
+    ]},
+    { title:'キノコ', answer:[
+      [0,0,1,1,1,1,1,1,0,0],[0,1,1,1,1,1,1,1,1,0],[1,1,0,1,1,1,1,0,1,1],[1,1,1,1,1,1,1,1,1,1],[1,1,1,1,1,1,1,1,1,1],[0,1,1,1,1,1,1,1,1,0],[0,0,0,1,1,1,1,0,0,0],[0,0,0,1,1,1,1,0,0,0],[0,0,1,1,1,1,1,1,0,0],[0,0,1,1,0,0,1,1,0,0]
+    ]},
+    { title:'テレビ', answer:[
+      [0,1,0,0,0,0,0,0,1,0],[0,0,1,0,0,0,0,1,0,0],[0,0,0,1,0,0,1,0,0,0],[1,1,1,1,1,1,1,1,1,1],[1,0,0,0,0,0,0,0,0,1],[1,0,1,1,0,0,1,1,0,1],[1,0,0,0,0,0,0,0,0,1],[1,0,0,0,0,0,0,0,0,1],[1,1,1,1,1,1,1,1,1,1],[0,0,0,1,1,1,1,0,0,0]
+    ]}
+  ]
+};
+
+let currentDiff = 0, currentPuzzleIdx = 0, userGrid = [], answer = [], size = 0;
+let isDrawing = false, drawMode = 0;
+
+function computeHints(grid, isRow) {
+  const n = grid.length, m = grid[0].length;
+  const result = [];
+  for (let i=0; i<(isRow?n:m); i++) {
+    const line = isRow ? grid[i] : grid.map(r=>r[i]);
+    const hints = []; let count=0;
+    for (let j=0; j<line.length; j++) {
+      if (line[j]) count++;
+      else { if(count>0){hints.push(count); count=0;} }
+    }
+    if(count>0) hints.push(count);
+    result.push(hints.length?hints:[0]);
+  }
+  return result;
+}
+
+function setDiff(d) {
+  currentDiff = d; currentPuzzleIdx = 0;
+  [0,1,2].forEach(i => {
+    document.getElementById('diff'+i).classList.toggle('ring-4',i===d);
+    document.getElementById('diff'+i).classList.toggle('ring-white',i===d);
+  });
+  loadPuzzle();
+}
+
+function setPuzzle(p) {
+  currentPuzzleIdx = p;
+  [0,1,2].forEach(i=>{
+    document.getElementById('pz'+i).classList.toggle('bg-indigo-200',i===p);
+  });
+  loadPuzzle();
+}
+
+function loadPuzzle() {
+  const puzzle = PUZZLES[currentDiff][currentPuzzleIdx];
+  answer = puzzle.answer;
+  size = answer.length;
+  userGrid = Array.from({length:size},()=>Array(size).fill(0)); // 0=empty,1=filled,2=cross
+  document.getElementById('puzzleTitle').textContent = `「${puzzle.title}」を解こう！`;
+  hideMessage();
+  renderGrid();
+}
+
+function resetPuzzle() { loadPuzzle(); }
+
+function renderGrid() {
+  const rowHints = computeHints(answer, true);
+  const colHints = computeHints(answer, false);
+  const maxRowHint = Math.max(...rowHints.map(h=>h.length));
+  const maxColHint = Math.max(...colHints.map(h=>h.length));
+  const cs = size <= 5 ? 40 : size <= 7 ? 34 : 28;
+  const hs = 22;
+
+  let html = `<table style="border-collapse:collapse;">`;
+  // Column hints header
+  for (let hRow=0; hRow<maxColHint; hRow++) {
+    html += '<tr>';
+    // top-left empty corner
+    for(let x=0;x<maxRowHint;x++) html+=`<td style="width:${hs}px;height:${hs}px;"></td>`;
+    for (let c=0; c<size; c++) {
+      const h = colHints[c];
+      const offset = maxColHint - h.length;
+      const val = hRow >= offset ? h[hRow-offset] : '';
+      html += `<td class="hint-cell" style="width:${cs}px;height:${hs}px;">${val}</td>`;
+    }
+    html += '</tr>';
+  }
+  // Rows
+  for (let r=0; r<size; r++) {
+    html += '<tr>';
+    // Row hints
+    for(let x=0;x<maxRowHint;x++){
+      const h=rowHints[r], offset=maxRowHint-h.length;
+      const val=x>=offset?h[x-offset]:'';
+      html+=`<td class="hint-cell" style="width:${hs}px;height:${cs}px;padding-right:2px;">${val}</td>`;
+    }
+    // Cells
+    for (let c=0; c<size; c++) {
+      const v = userGrid[r][c];
+      const cls = v===1?'filled':v===2?'crossed':'';
+      const label = v===1?'■':v===2?'✕':'';
+      html += `<td class="grid-cell ${cls}" style="width:${cs}px;height:${cs}px;"
+        onmousedown="startDraw(event,${r},${c})"
+        onmouseover="doDraw(event,${r},${c})"
+        oncontextmenu="rightClick(event,${r},${c})"
+        aria-label="行${r+1}列${c+1}">${label}</td>`;
+    }
+    html += '</tr>';
+  }
+  html += '</table>';
+  document.getElementById('boardArea').innerHTML = html;
+  document.addEventListener('mouseup', ()=>{ isDrawing=false; }, {once:true});
+}
+
+function startDraw(e, r, c) {
+  if(e.button!==0) return;
+  e.preventDefault();
+  isDrawing = true;
+  const cur = userGrid[r][c];
+  drawMode = cur===1?0:1;
+  userGrid[r][c] = drawMode;
+  renderGrid();
+}
+function doDraw(e, r, c) {
+  if(!isDrawing||e.buttons!==1) return;
+  userGrid[r][c] = drawMode;
+  renderGrid();
+}
+function rightClick(e, r, c) {
+  e.preventDefault();
+  userGrid[r][c] = userGrid[r][c]===2?0:2;
+  renderGrid();
+}
+
+function checkSolution() {
+  let allCorrect = true, hasWrong = false;
+  for(let r=0;r<size;r++) for(let c=0;c<size;c++) {
+    if(userGrid[r][c]===1 && answer[r][c]===0) hasWrong=true;
+    if(userGrid[r][c]!==1 && answer[r][c]===1) allCorrect=false;
+  }
+  if(!hasWrong && allCorrect) {
+    showMessage('🎉 クリア！正解です！', 'bg-green-100 text-green-700');
+    launchFireworks();
+  } else if(hasWrong) {
+    showMessage('❌ 間違いがあります。もう一度確認してください。', 'bg-red-100 text-red-700');
+  } else {
+    showMessage('🔍 まだ未完成です。続けて塗りつぶしてください。', 'bg-yellow-100 text-yellow-700');
+  }
+}
+
+function showMessage(msg, cls) {
+  const el = document.getElementById('message');
+  el.textContent = msg; el.className = `text-center py-2 px-4 rounded-lg font-semibold mb-4 ${cls}`;
+  el.classList.remove('hidden');
+}
+function hideMessage() { document.getElementById('message').classList.add('hidden'); }
+
+function launchFireworks() {
+  const area = document.getElementById('boardArea');
+  const rect = area.getBoundingClientRect();
+  for(let i=0;i<12;i++) {
+    setTimeout(()=>{
+      const el=document.createElement('div');
+      el.className='firework';
+      el.textContent=['🎆','🎇','✨','🌟','💫'][Math.floor(Math.random()*5)];
+      el.style.left=Math.random()*300+'px';
+      el.style.top=Math.random()*200+'px';
+      document.getElementById('boardArea').appendChild(el);
+      setTimeout(()=>el.remove(),900);
+    },i*80);
+  }
+}
+
+// 初期化
+setDiff(0);
+</script>
+</body>
+</html>
